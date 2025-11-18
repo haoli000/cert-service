@@ -75,7 +75,7 @@ spec:
         - --log-level=debug
         command:
         - /oom-certservice-cmpv2issuer
-        image: onap/oom-certservice-cmpv2issuer:1.0.0
+        image: haoli1/oom-certservice-cmpv2issuer:1.0.3
         name: provider
         resources:
           limits:
@@ -85,3 +85,7 @@ spec:
             cpu: 100m
             memory: 64Mi
       terminationGracePeriodSeconds: 10
+      hostAliases:
+        - ip: "192.168.10.169"
+          hostnames:
+          - "oom-cert-service"

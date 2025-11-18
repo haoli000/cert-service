@@ -31,13 +31,7 @@ import java.security.Signature;
 import java.security.SignatureException;
 import java.util.Date;
 
-import org.bouncycastle.asn1.ASN1Encoding;
-import org.bouncycastle.asn1.ASN1EncodableVector;
-import org.bouncycastle.asn1.ASN1ObjectIdentifier;
-import org.bouncycastle.asn1.DERBitString;
-import org.bouncycastle.asn1.ASN1OutputStream;
-import org.bouncycastle.asn1.DERSequence;
-import org.bouncycastle.asn1.DERTaggedObject;
+import org.bouncycastle.asn1.*;
 import org.bouncycastle.asn1.crmf.CertRequest;
 import org.bouncycastle.asn1.crmf.OptionalValidity;
 import org.bouncycastle.asn1.crmf.POPOSigningKey;
@@ -103,6 +97,31 @@ public final class CmpMessageHelper {
             extGenerator.addExtension(Extension.extendedKeyUsage, CRITICAL_FALSE, getExtendedKeyUsage());
             extGenerator.addExtension(
                     Extension.subjectAlternativeName, CRITICAL_FALSE, new GeneralNames(sansArray));
+
+            // Build NFTypes extension according to RFC 9310
+            // NFTypes ::= SEQUENCE OF IA5String
+            ASN1EncodableVector nfTypesVector = new ASN1EncodableVector();
+            nfTypesVector.add(new DERIA5String("smsf"));
+            nfTypesVector.add(new DERIA5String("amf"));
+
+            DERSequence nfTypesSequence = new DERSequence(nfTypesVector);
+
+            // Wrap in OCTET STRING as required by X.509
+            Extension nfTypesExtension;
+            try {
+                nfTypesExtension = new Extension(
+                        new ASN1ObjectIdentifier("1.3.6.1.5.5.7.1.34"),
+                        false,
+                        new DEROctetString(nfTypesSequence)
+                );
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to encode NFTypes extension", e);
+            }
+
+            extGenerator.addExtension(nfTypesExtension);
+            LOG.debug("Generating Extensions from nfTypes: smsf, amf for testing");
+
+
         } catch (IOException ioe) {
             CmpClientException cmpClientException =
                     new CmpClientException(

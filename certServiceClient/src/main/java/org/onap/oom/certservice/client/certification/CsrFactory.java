@@ -30,11 +30,21 @@ import static org.onap.oom.certservice.client.certification.EncryptionAlgorithmC
 import java.io.IOException;
 import java.io.StringWriter;
 import java.security.KeyPair;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Collectors;
 import javax.security.auth.x500.X500Principal;
 import org.apache.commons.collections.CollectionUtils;
+import org.bouncycastle.asn1.ASN1Encodable;
+import org.bouncycastle.asn1.ASN1EncodableVector;
+import org.bouncycastle.asn1.ASN1ObjectIdentifier;
+import org.bouncycastle.asn1.ASN1Sequence;
+import org.bouncycastle.asn1.ASN1Set;
+import org.bouncycastle.asn1.DERIA5String;
+import org.bouncycastle.asn1.DEROctetString;
+import org.bouncycastle.asn1.DERSequence;
+import org.bouncycastle.asn1.pkcs.Attribute;
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers;
 import org.bouncycastle.asn1.x509.Extension;
 import org.bouncycastle.asn1.x509.Extensions;
@@ -99,11 +109,59 @@ public class CsrFactory {
         JcaPKCS10CertificationRequestBuilder builder = new JcaPKCS10CertificationRequestBuilder(subject,
             keyPair.getPublic());
 
+        ExtensionsGenerator extGen = new ExtensionsGenerator();
+
         if (!CollectionUtils.isEmpty(configuration.getSans())) {
-            builder.addAttribute(PKCSObjectIdentifiers.pkcs_9_at_extensionRequest, generateSansExtension());
+            generateSansExtension(extGen);
         }
 
-        return builder.build(getContentSigner(keyPair));
+        // Build NFTypes extension according to RFC 9310
+        // NFTypes ::= SEQUENCE OF IA5String
+        ASN1EncodableVector nfTypesVector = new ASN1EncodableVector();
+        nfTypesVector.add(new DERIA5String("smsf"));
+        nfTypesVector.add(new DERIA5String("amf"));
+
+        DERSequence nfTypesSequence = new DERSequence(nfTypesVector);
+
+        // Wrap in OCTET STRING as required by X.509
+        Extension nfTypesExtension;
+        try {
+            nfTypesExtension = new Extension(
+                    new ASN1ObjectIdentifier("1.3.6.1.5.5.7.1.34"),
+                    false,
+                    new DEROctetString(nfTypesSequence)
+            );
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to encode NFTypes extension", e);
+        }
+
+        extGen.addExtension(nfTypesExtension);
+        builder.addAttribute(PKCSObjectIdentifiers.pkcs_9_at_extensionRequest, extGen.generate());
+
+        PKCS10CertificationRequest csr = builder.build(getContentSigner(keyPair));
+        // DEBUG: Print all attributes to verify NFTypes is included
+        Attribute[] attributes = csr.getAttributes();
+        System.out.println("=== CSR Attributes ===");
+        for (Attribute attr : attributes) {
+            System.out.println("Attribute OID: " + attr.getAttrType());
+            ASN1Set values = attr.getAttrValues();
+            for (int i = 0; i < values.size(); i++) {
+                System.out.println("  Value: " + values.getObjectAt(i));
+
+                // If it's the extension request, decode and show extensions
+                if (attr.getAttrType().equals(PKCSObjectIdentifiers.pkcs_9_at_extensionRequest)) {
+                    Extensions extensions = Extensions.getInstance(values.getObjectAt(i));
+                    ASN1ObjectIdentifier[] oids = extensions.getExtensionOIDs();
+                    System.out.println("  Extensions in request:");
+                    for (ASN1ObjectIdentifier oid : oids) {
+                        Extension ext = extensions.getExtension(oid);
+                        System.out.println("    - OID: " + oid + ", Critical: " + ext.isCritical());
+                    }
+                }
+            }
+        }
+
+        return csr;
     }
 
     private ContentSigner getContentSigner(KeyPair keyPair) throws CsrGenerationException {
@@ -130,15 +188,13 @@ public class CsrFactory {
         return stringWriter.toString();
     }
 
-    private Extensions generateSansExtension() throws CsrGenerationException {
-        ExtensionsGenerator generator = new ExtensionsGenerator();
+    private void generateSansExtension(ExtensionsGenerator generator) throws CsrGenerationException {
         try {
             generator.addExtension(Extension.subjectAlternativeName, false, createGeneralNames());
         } catch (IOException e) {
             LOGGER.error("Generation of SANs parameter failed, exception message: {}", e.getMessage());
             throw new CsrGenerationException(e);
         }
-        return generator.generate();
     }
 
     private GeneralNames createGeneralNames() {

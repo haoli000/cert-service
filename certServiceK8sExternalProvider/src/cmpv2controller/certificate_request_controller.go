@@ -49,6 +49,7 @@ import (
 const (
 	privateKeySecretNameAnnotation = "cert-manager.io/private-key-secret-name"
 	privateKeySecretKey            = "tls.key"
+	extensionNfTypesAnnotation     = "cmpv2.onap.org/nftypes"
 )
 
 // CertificateRequestController reconciles a CMPv2Issuer object.
@@ -139,6 +140,11 @@ func (controller *CertificateRequestController) Reconcile(k8sRequest ctrl.Reques
 	logger.LogCertRequestProperties(leveledlogger.GetLoggerWithName("CSR details:"), certificateRequest, csr)
 
 	//10. Create sign certificate object with filtered CSR
+	nftypes := certificateRequest.ObjectMeta.Annotations[extensionNfTypesAnnotation]
+	log.Info("CSR with annotations",
+		"annotations", extensionNfTypesAnnotation,
+		"nftypes", nftypes,
+	)
 	signCertificateModel, err := model.CreateSignCertificateModel(controller.Client, certificateRequest, ctx, privateKeyBytes)
 	if err != nil {
 		controller.handleErrorFailedToFilterCSR(certUpdater, log, err)

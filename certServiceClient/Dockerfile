@@ -1,4 +1,4 @@
-FROM docker.io/openjdk:11-jre-slim
+FROM openjdk:11.0.12-jdk-slim-bullseye
 
 ARG VERSION=${version}
 
